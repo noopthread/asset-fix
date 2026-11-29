@@ -5,7 +5,7 @@ use image::{
     codecs::png::{CompressionType, FilterType::Adaptive, PngEncoder},
     imageops::{self, FilterType::Nearest},
 };
-use std::path::PathBuf;
+use std::{io::Write, os::unix::fs::MetadataExt, path::PathBuf};
 
 /// fix assets by reducing high-res pixel art to low-res
 /// then cropped empty pixels from the edges.
@@ -21,24 +21,47 @@ struct Cli {
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
+    let align = cli
+        .files
+        .iter()
+        .map(|p| p.file_name().unwrap().to_str().unwrap().chars().count())
+        .max()
+        .unwrap();
     for path in cli.files {
-        process(path, cli.safe)?;
+        process(path, align, cli.safe)?;
     }
     Ok(())
 }
 
-fn process(mut path: PathBuf, safe: bool) -> Result<()> {
+fn log_img_size(mut w: impl Write, img: &RgbaImage) -> Result<()> {
+    // write!(w, "{:>4}x{:<4}", img.width(), img.height(),)?;
+    write!(w, "{}x{}", img.width(), img.height(),)?;
+    w.flush()?;
+    Ok(())
+}
+
+fn process(mut path: PathBuf, align: usize, safe: bool) -> Result<()> {
+    let old_size = std::fs::metadata(&path)?.size();
+
     let mut img = image::open(&path)?.into_rgba8();
-    println!("{}: {}x{}", path.display(), img.width(), img.height());
+    let mut stdout = std::io::stdout().lock();
+    write!(
+        stdout,
+        "{:align$}: [",
+        path.file_name().unwrap().to_str().unwrap(),
+    )?;
+    log_img_size(&mut stdout, &img)?;
 
     if let Some(reduced) = try_reduce(&img) {
         img = reduced;
-        println!("reduced: {}x{}", img.width(), img.height());
+        write!(stdout, " -> ")?;
+        log_img_size(&mut stdout, &img)?;
     }
 
     if let Some(cropped) = try_crop_empty(&img) {
         img = cropped;
-        println!("cropped: {}x{}", img.width(), img.height());
+        write!(stdout, " -> ")?;
+        log_img_size(&mut stdout, &img)?;
     }
 
     let mut buffer = vec![];
@@ -50,22 +73,51 @@ fn process(mut path: PathBuf, safe: bool) -> Result<()> {
     )?;
 
     let optimized = oxipng::optimize_from_memory(&buffer, &oxipng::Options::max_compression())?;
-    if safe {
-        let new_name = format!(
-            "{}.out.{}",
-            path.file_prefix().unwrap().to_str().unwrap(),
-            path.extension().unwrap().to_str().unwrap(),
-        );
-        path = path.with_file_name(new_name);
-    };
-    std::fs::write(path, optimized)?;
+    let new_size = optimized.len() as u64;
+
+    if old_size <= new_size {
+        write!(stdout, "] (untouched)")?;
+    } else {
+        write!(
+            stdout,
+            "] ({} -> {})",
+            fmt_size(old_size as f64),
+            fmt_size(new_size as f64)
+        )?;
+        if safe {
+            let new_name = format!(
+                "{}.out.{}",
+                path.file_prefix().unwrap().to_str().unwrap(),
+                path.extension().unwrap().to_str().unwrap(),
+            );
+            path = path.with_file_name(new_name);
+        };
+        std::fs::write(path, optimized)?;
+    }
 
     println!();
     Ok(())
 }
 
+pub fn fmt_size(mut size: f64) -> String {
+    if size < 1000. {
+        return format!("{:.0}B", size);
+    }
+    size /= 1000.;
+
+    if size < 1000. {
+        return format!("{:.1}KB", size);
+    }
+    size /= 1000.;
+
+    if size < 1000. {
+        return format!("{:.2}MB", size);
+    }
+    return "TOO FUCKING BIG".to_string();
+}
+
 fn try_reduce(img: &RgbaImage) -> Option<RgbaImage> {
-    for i in (1..img.width().max(img.height())).rev() {
+    for i in (2..img.width().max(img.height())).rev() {
         if let Some(reduced) = try_reduce_by(&img, i) {
             return Some(reduced);
         }
