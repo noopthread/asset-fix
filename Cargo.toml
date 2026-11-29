@@ -8,8 +8,15 @@ opt-level = 2
 debug = false
 strip = true
 
+[profile.release]
+lto = true
+opt-level = 3
+codegen-units = 1
+debug = false
+strip = true
+
 [dependencies]
 anyhow = "1.0.105"
 clap = { version = "4.6.10", features = ["derive"] }
 image = { version = "0.25.10", default-features = false, features = ["png"] }
-oxipng = { version = "10.2.1", default-features = false, features = ["zopfli"] }
+oxipng = { version = "10.2.1", default-features = false, features = ["parallel", "zopfli"] }

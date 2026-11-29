@@ -1,10 +1,13 @@
 use anyhow::Result;
 use clap::Parser;
 use image::{
-    EncodableLayout, GenericImageView, ImageEncoder, Pixel, RgbaImage,
-    codecs::png::{CompressionType, FilterType::Adaptive, PngEncoder},
+    EncodableLayout,
+    ExtendedColorType::Rgba8,
+    GenericImageView, ImageEncoder, Pixel, RgbaImage,
+    codecs::png::{CompressionType::Uncompressed, FilterType::NoFilter, PngEncoder},
     imageops::{self, FilterType::Nearest},
 };
+use oxipng::Options;
 use std::{io::Write, os::unix::fs::MetadataExt, path::PathBuf};
 
 /// fix assets by reducing high-res pixel art to low-res
@@ -65,14 +68,14 @@ fn process(mut path: PathBuf, align: usize, safe: bool) -> Result<()> {
     }
 
     let mut buffer = vec![];
-    PngEncoder::new_with_quality(&mut buffer, CompressionType::Best, Adaptive).write_image(
+    PngEncoder::new_with_quality(&mut buffer, Uncompressed, NoFilter).write_image(
         img.as_bytes(),
         img.width(),
         img.height(),
-        image::ExtendedColorType::Rgba8,
+        Rgba8,
     )?;
 
-    let optimized = oxipng::optimize_from_memory(&buffer, &oxipng::Options::max_compression())?;
+    let optimized = oxipng::optimize_from_memory(&buffer, &Options::max_compression())?;
     let new_size = optimized.len() as u64;
 
     if old_size <= new_size {
