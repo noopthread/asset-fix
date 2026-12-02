@@ -50,7 +50,7 @@ fn process(mut path: PathBuf, align: usize, safe: bool) -> Result<()> {
     let mut stdout = std::io::stdout().lock();
     write!(
         stdout,
-        "{:align$}: [",
+        "{:>align$}: [",
         path.file_name().unwrap().to_str().unwrap(),
     )?;
     log_img_size(&mut stdout, &img)?;
